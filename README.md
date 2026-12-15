@@ -18,7 +18,7 @@ python3 diskman.py --install --lan # background service; open the LAN address on
 ## Docker / CasaOS
 
 ```bash
-docker build -t diskman:2.0.0 .
+docker build -t diskman:2.1.0 .
 docker compose up -d   # see docker-compose.yml: host / mounted at /host
 ```
 

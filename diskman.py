@@ -26,7 +26,7 @@ DATA_VOL = "/System/Volumes/Data"
 CACHE = H(".cache/diskman")
 THUMBS = os.path.join(CACHE, "thumbs")
 ALL = "*"  # birleşik görünüm: tüm diskler tek ağaç
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 REPO = "https://github.com/fxerkan/diskman"
 PORT = 18791  # sabit: tarayıcı tercihleri (görünüm, filtre) kalıcı olsun; 8791 başka araçlarla çakışıyordu
 HOSTFS = norm(os.environ.get("DISKMAN_HOSTFS", "")).rstrip("/")  # konteyner: ana makinenin / dizini burada (ör. /host)
@@ -1025,6 +1025,7 @@ def volumes():
 
 
 SYS_ROOT = norm(os.environ.get("SystemDrive", "C:") + "/") if WIN else HOSTFS or "/"
+C.volume_roots = lambda: [v["path"] for v in volumes() if not v["system"]]
 
 
 def disk_roots():
@@ -1129,9 +1130,32 @@ def delete_items(paths, contents=()):
             real = check(p)
         except ValueError:
             pass
+        if os.path.basename(real) == ".Trash" and real != TRASH:  # disk çöpü: öğe öğe sil → ilerleme görünsün
+            items += [{"path": c, "action": "rm", "size": _size_of(c)} for c in (os.path.join(real, n) for n in os.listdir(real))]
+            continue
         items.append({"path": p, "action": "contents" if real in EMPTY_ONLY or p in contents else "rm",
                       "size": _size_of(p)})
     return items
+
+
+def trash_info():
+    es = C.trash_entries()
+    for e in es:  # ponytail: boyut tarama ağacından (du 36 bin dosyada dakikalar sürüyor); taranmamışsa 0
+        e["size"], e["dir"] = _size_of(e["path"]), os.path.isdir(e["path"])
+    bins = [{"path": t, "size": sum(e["size"] for e in es if e["trash"] == t), "n": sum(e["trash"] == t for e in es)}
+            for t in C.trashes() if os.path.isdir(t)]
+    return {"bins": bins, "items": sorted(es, key=lambda e: -e["ts"])}
+
+
+def trash_restore(paths):
+    done, errors = [], []
+    for p in paths:
+        try:
+            done.append(C.restore(norm(p)))
+            tree_forget(norm(p), 0)  # ponytail: asıl yerdeki klasör "Rescan changes" ile güncellenir
+        except Exception as e:
+            errors.append({"path": p, "error": str(e)[:200]})
+    return {"done": done, "errors": errors}
 
 
 def _size_of(p):
@@ -1374,7 +1398,7 @@ def save_conf(body):
     if "browser_profile" in body:
         conf["browser_profile"] = str(body["browser_profile"])
     a = body.get("auto", {})
-    for k in ("groups", "mode", "dev_min_age_days", "dev_names", "custom_globs", "chrome_profiles", "schedule", "hour"):
+    for k in ("groups", "mode", "trash_days", "dev_min_age_days", "dev_names", "custom_globs", "chrome_profiles", "schedule", "hour"):
         if k in a:
             conf["auto"][k] = a[k]
     if conf["auto"]["mode"] not in ("rm", "trash"):
@@ -1676,6 +1700,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/quick": quick,
                 "/api/jobs": lambda: JOBS,
                 "/api/docker": docker_info,
+                "/api/trash": trash_info,
                 "/api/typed": lambda: typed(q.get("path", VIEW[0]), q["types"].split(",")),
                 "/api/auto/preview": lambda: C.auto_clean(check, dry=True),
                 "/api/reveal": lambda: reveal(q["path"], True, self.local),
@@ -1690,6 +1715,7 @@ class Handler(BaseHTTPRequestHandler):
                      "/api/clean/run": lambda: clean_job(b["paths"], b.get("groups") or C.GROUP_IDS, b.get("mode", "rm")),
                      "/api/quick/run": quick_job,
                      "/api/auto/run": auto_job,
+                     "/api/trash/restore": lambda: trash_restore(b.get("paths", [])),
                      "/api/docker/run": lambda: docker_job(set(b.get("ids", []))),
                      "/api/dupes/run": lambda: dupes_start(b.get("min", 10), b.get("path")),
                      "/api/refresh": lambda: refresh(b["path"]),

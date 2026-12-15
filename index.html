@@ -137,6 +137,7 @@ svg text{font:11px ui-sans-serif,-apple-system,system-ui,sans-serif;pointer-even
  <button data-t="suggest">✧ Suggestions <span class="badge" id="sugb" hidden></span></button>
  <button data-t="clean">✦ Cleanup rules</button>
  <button data-t="docker">🐳 Docker</button>
+ <button data-t="trash">🗑 Trash</button>
  <button data-t="settings">⚙ Auto-clean & settings</button>
  <div class="navh">Assistant</div>
  <button data-t="assistant">✨ AI assistant <span class="badge" id="aib" hidden></span></button>
@@ -261,7 +262,7 @@ function crumb(){const s=S.status;if(!s||!s.root||!S.focus){$('#crumb').innerHTM
  $('#crumb').innerHTML=(all&&root!=='*'?`<a data-go="*">All disks</a><span class="mut">›</span>`:'')+`<a data-go="${esc(root)}">${esc(short(root))}</a>`+rel.map(p=>{acc=acc.replace(/\/$/,'')+'/'+p;return `<span class="mut">›</span><a data-go="${esc(acc)}">${esc(p)}</a>`}).join('')+
  (f!==s.root?` <a class="mut sm" data-go="${esc(upOf(f))}" title="Up">⤴</a>`:'')+
  (f!=='*'&&s.done&&!s.running?` <a class="mut sm" data-refresh title="Rescan this folder (picks up files added or deleted outside DiskMan)">↻ Refresh</a>`:'')}
-const VIEWS={assistant,overview,treemap:()=>viz('treemap'),sunburst:()=>viz('sunburst'),charts,explorer,big,suggest,clean,docker,settings,
+const VIEWS={assistant,overview,treemap:()=>viz('treemap'),sunburst:()=>viz('sunburst'),charts,explorer,big,suggest,clean,docker,trash:trashView,settings,
  search:searchView,dupes,old:oldFiles,empty:emptyView,growth:growthView,graph:graphView};
 let RV=0;const stale=rv=>rv!==RV; // a slow response must not overwrite a newer page
 function render(){RV++;
@@ -642,6 +643,33 @@ async function docker(){$('#crumb').innerHTML='<span class="mut">Docker · prune
   try{const r=await post('/api/docker/run',{ids});trackJob(r.id)}catch(e){toast('Error: '+e.message)}};
 }catch(e){fail(e)}}
 
+// ---------- trash ----------
+async function trashView(){$('#crumb').innerHTML='<span class="mut">Trash · every disk\'s trash</span>';loading('Reading trash…');try{
+ const rv=RV,d=await api('/api/trash');if(stale(rv))return;
+ const tot=d3.sum(d.bins,b=>b.size),age=ts=>{const n=Math.floor((Date.now()/1e3-ts)/86400);return n<1?'today':n===1?'yesterday':n+' days ago'};
+ $('#main').innerHTML=`<div class="grid" style="margin-bottom:14px">
+  <div class="card kpi c4"><h3>In trash</h3><div class="v" style="color:var(--acc)">${fmt(tot)}</div><div class="s">${plural(d.items.length,'item')} · still uses disk space until emptied</div></div>
+  ${d.bins.map(b=>`<div class="card kpi c4"><h3>${esc(short(b.path))}</h3><div class="v">${fmt(b.size)}</div><div class="s">${plural(b.n,'item')} <button class="btn danger sm" data-tbin="${esc(b.path)}" ${b.n?'':'disabled'}>Empty</button></div></div>`).join('')}</div>
+  ${d.items.length?`<div class="bar"><label class="chk"><input type=checkbox id="tall"><span>All</span></label><span class="sum" id="tsum"></span>
+   <button class="btn" id="trest" disabled>Restore selected</button><button class="btn danger" id="tdel" disabled>Delete selected permanently</button><button class="btn danger" id="tempty">Empty all trash</button></div>
+  <div class="card" style="padding:0;overflow:auto"><table><thead><tr><th></th><th>Name</th><th>Original location</th><th>Trashed</th><th style="text-align:right">Size</th></tr></thead><tbody>
+  ${d.items.map((e,i)=>`<tr><td><input type=checkbox name="ti" value="${i}"></td><td>${e.dir?'📁 ':''}${esc(e.name)}<div class="mut sm">${esc(short(e.trash))}</div></td>
+   <td>${e.orig?esc(short(e.orig)):'<span class="mut">unknown — cannot restore</span>'}</td><td>${age(e.ts)}</td><td class="sz"><span>${fmt(e.size)}</span></td></tr>`).join('')}</tbody></table></div>`
+  :'<div class="card"><div class="mut">Trash is empty.</div></div>'}`;
+ const sel=()=>[...document.querySelectorAll('[name=ti]:checked')].map(i=>d.items[+i.value]);
+ const upd=()=>{const s=sel();$('#tsum').textContent=s.length?`${plural(s.length,'item')} · ${fmt(d3.sum(s,e=>e.size))}`:'';$('#trest').disabled=!s.some(e=>e.orig);$('#tdel').disabled=!s.length};
+ const del=async(paths,what)=>{if(!confirm(`Permanently delete ${what}? This cannot be undone.`))return;
+  try{const r=await post('/api/delete',{paths,mode:'rm'});trackJob(r.id,paths)}catch(e){toast('Error: '+e.message)}};
+ document.querySelectorAll('[name=ti]').forEach(i=>i.onchange=upd);
+ if($('#tall'))$('#tall').onchange=e=>{document.querySelectorAll('[name=ti]').forEach(i=>i.checked=e.target.checked);upd()};
+ document.querySelectorAll('[data-tbin]').forEach(b=>b.onclick=()=>del([b.dataset.tbin],'everything in '+short(b.dataset.tbin)));
+ if($('#tempty'))$('#tempty').onclick=()=>del(d.bins.filter(b=>b.n).map(b=>b.path),`everything in the trash (${fmt(tot)})`);
+ if($('#tdel'))$('#tdel').onclick=()=>{const s=sel();del(s.map(e=>e.path),`${plural(s.length,'item')} (${fmt(d3.sum(s,e=>e.size))})`)};
+ if($('#trest'))$('#trest').onclick=async()=>{const s=sel().filter(e=>e.orig);
+  try{const r=await post('/api/trash/restore',{paths:s.map(e=>e.path)});
+   toast(`Restored ${plural(r.done.length,'item')}`+(r.errors.length?` · ${r.errors.length} failed: ${r.errors[0].error}`:''));trashView()}catch(e){toast('Error: '+e.message)}};
+}catch(e){fail(e)}}
+
 // ---------- settings ----------
 async function settings(){$('#crumb').innerHTML='<span class="mut">Auto-clean & settings</span>';loading();try{
  const rv=RV,m=await api('/api/clean/meta');if(stale(rv))return;const a=m.conf.auto,auto=new Set(a.groups),cp=a.chrome_profiles==='all'?null:new Set(a.chrome_profiles.map(pid));META=m;
@@ -655,6 +683,9 @@ async function settings(){$('#crumb').innerHTML='<span class="mut">Auto-clean & 
    <div class="mut sm">${m.scheduler==='launchd'?`Status: ${m.schedule_active?'<span class="safe">launchd job loaded</span>':'not loaded'} · If the Mac is asleep, it runs on wake.`
     :m.scheduler==='built-in'?'<span class="safe">Runs inside the DiskMan service</span> · if it is down at that hour, that run is skipped.'
     :'Runs only while DiskMan runs as a background service (install it as a service).'}${a.schedule!=='off'&&m.next_run?` · Next run: <b>${new Date(m.next_run*1000).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})}</b>`:''}</div></div></div>
+  <div class="card"><h3>Trash</h3><div class="form">
+   <label>Empty items that have been in the trash at least this many days (0 = everything)<input type=number id="trashdays" min=0 value="${a.trash_days??30}"></label>
+   <div class="mut sm">Applies when the <b>Trash</b> group above is checked. Covers every disk's trash.</div></div></div>
   <div class="card"><h3>Dev artifacts</h3><div class="form">
    <label>Minimum days since the project was last touched<input type=number id="devage" min=0 value="${a.dev_min_age_days}"></label>
    <label>Folder names (comma separated)<textarea id="devnames" rows=3>${esc(a.dev_names.join(', '))}</textarea></label></div></div>
@@ -679,7 +710,7 @@ async function settings(){$('#crumb').innerHTML='<span class="mut">Auto-clean & 
   b.classList.toggle('on');$('[data-cpall]').classList.toggle('on',!cpSel)});
  $('[data-cpall]').onclick=()=>{cpSel=null;document.querySelectorAll('[data-cp]').forEach(b=>b.classList.remove('on'));$('[data-cpall]').classList.add('on')};
  const body=()=>({browser_profile:$('#bprof')?.value??m.conf.browser_profile,auto:{groups:[...document.querySelectorAll('[name=grp]:checked')].map(i=>i.value),schedule:$('#sch').value,hour:+$('#hour').value,mode:$('#amode').value,
-  dev_min_age_days:+$('#devage').value||0,dev_names:$('#devnames').value.split(',').map(s=>s.trim()).filter(Boolean),custom_globs:$('#globs').value.split('\n').map(s=>s.trim()).filter(Boolean),chrome_profiles:cpSel?[...cpSel]:'all'}});
+  trash_days:+$('#trashdays').value||0,dev_min_age_days:+$('#devage').value||0,dev_names:$('#devnames').value.split(',').map(s=>s.trim()).filter(Boolean),custom_globs:$('#globs').value.split('\n').map(s=>s.trim()).filter(Boolean),chrome_profiles:cpSel?[...cpSel]:'all'}});
  const save=async()=>{try{META=await post('/api/config',body());cache={};$('#savemsg').textContent='Saved ✓';return true}catch(e){toast('Could not save: '+e.message);return false}};
  $('#save').onclick=()=>save().then(ok=>ok&&settings());
  $('#logout')&&($('#logout').onclick=()=>post('/api/logout',{}).then(()=>location.reload()));

@@ -1,5 +1,5 @@
 """Cleanup rules (ported from mac-cleanup.sh + extended), suggestion engine, auto-clean, scheduling."""
-import hashlib, json, os, plistlib, shutil, subprocess, sys, time
+import hashlib, json, os, plistlib, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from glob import glob
 
@@ -9,6 +9,16 @@ MAC = sys.platform == "darwin"
 WIN = sys.platform == "win32"
 LAD = os.environ.get("LOCALAPPDATA", "").replace(os.sep, "/")
 TRASH = H(".Trash")
+volume_roots = lambda: []  # diskman doldurur: sistem dışı disklerin kökleri (her diskin kendi .Trash'i var)
+
+
+def trashes():
+    return [TRASH] + [r.rstrip("/") + "/.Trash" for r in volume_roots()]
+
+
+def is_trash(p):
+    p = p.replace(os.sep, "/")
+    return os.path.basename(p) == ".Trash" or "/.Trash/" in p
 CONF_DIR = H(".config/diskman")
 CONF_FILE = os.path.join(CONF_DIR, "config.json")
 HIST_FILE = os.path.join(CONF_DIR, "history.jsonl")
@@ -36,6 +46,7 @@ DEFAULT_CONF = {
     "auto": {
         "groups": ["chrome", "app_caches", "pkg_caches", "brew", "logs", "xcode", "vscode"],
         "mode": "rm",                 # rm | trash
+        "trash_days": 30,             # Trash: only items trashed at least this many days ago (0 = everything)
         "dev_min_age_days": 30,       # project artifacts: only if the project is untouched this many days
         "dev_names": ["node_modules", ".venv", "venv", ".next", ".nuxt", ".turbo", ".parcel-cache",
                       "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "target", ".gradle",
@@ -310,7 +321,11 @@ def group_items(gid, conf):
     if gid == "dev_artifacts":
         return dev_artifacts(a.get("dev_names", []), a.get("dev_min_age_days", 30))
     if gid == "trash":
-        return _exists(_it(gid, TRASH, "Trash (contents)", "contents"))
+        days = int(a.get("trash_days", 0) or 0)
+        if not days:
+            return _exists(*[_it(gid, t, "Trash (contents)", "contents") for t in trashes()])
+        cut = time.time() - days * 86400
+        return [_it(gid, e["path"], f"In Trash for over {days} days") for e in trash_entries() if e["ts"] < cut]
     if gid == "custom":
         return _exists(*[_it(gid, p, f"Custom rule: {g}") for g in a.get("custom_globs", []) for p in glob(H(g))])
     return []
@@ -357,8 +372,72 @@ def _trash_for(p):
     return os.path.join(m, ".Trash")
 
 
+TRASH_META = ".diskman-trash.json"  # <çöp>/.diskman-trash.json: {ad: {orig, ts, size}} — geri alma buradan
+_tlock = threading.Lock()
+
+
+def _meta(t):
+    try:
+        with open(os.path.join(t, TRASH_META)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _meta_set(t, name, val=None):
+    with _tlock:
+        m = _meta(t)
+        m = {k: v for k, v in m.items() if os.path.lexists(os.path.join(t, k))}  # çöpten silinenleri de unut
+        if val:
+            m[name] = val
+        else:
+            m.pop(name, None)
+        tmp = os.path.join(t, TRASH_META + ".tmp")
+        with open(tmp, "w") as f:
+            json.dump(m, f)
+        os.replace(tmp, os.path.join(t, TRASH_META))
+
+
+def trash_entries():
+    """Tüm çöp kutularındaki öğeler: path, name, trash, orig (bilinmiyorsa None), ts."""
+    out = []
+    for t in trashes():
+        try:
+            names = os.listdir(t)
+        except OSError:  # yok / macOS'ta Full Disk Access yok
+            continue
+        m = _meta(t)
+        for n in names:
+            if n in (TRASH_META, TRASH_META + ".tmp", ".DS_Store"):
+                continue
+            p = os.path.join(t, n)
+            e = m.get(n) or {}
+            try:
+                ts = e.get("ts") or os.lstat(p).st_ctime  # taşıma ctime'ı günceller
+            except OSError:
+                continue
+            out.append({"path": p, "name": n, "trash": t, "orig": e.get("orig"), "ts": ts})
+    return out
+
+
+def restore(p):
+    """Çöpteki öğeyi asıl yerine geri taşır (aynı disk: anında)."""
+    t, n = os.path.dirname(p), os.path.basename(p)
+    if not is_trash(t) or os.path.basename(t) != ".Trash" or t not in trashes():
+        raise ValueError("not in a trash")
+    orig = (_meta(t).get(n) or {}).get("orig")
+    if not orig:
+        raise ValueError("original location unknown")
+    if os.path.lexists(orig):
+        raise ValueError("something already exists at the original location")
+    os.makedirs(os.path.dirname(orig), exist_ok=True)
+    shutil.move(p, orig)
+    _meta_set(t, n)
+    return orig
+
+
 def to_trash(p):
-    if "/.Trash/" in p.replace(os.sep, "/"):
+    if is_trash(p):  # çöpün kendisi/içi: taşımak yer açmaz (ve .Trash kendi içine taşınamaz) → kalıcı sil
         return _rm(p)
     trash = _trash_for(p)
     os.makedirs(trash, exist_ok=True)
@@ -366,6 +445,7 @@ def to_trash(p):
     if os.path.lexists(dst):
         dst += time.strftime(" %H-%M-%S") + f"-{os.urandom(2).hex()}"
     shutil.move(p, dst)
+    _meta_set(trash, os.path.basename(dst), {"orig": p, "ts": time.time()})
 
 
 def run_item(it, mode, check):
@@ -375,9 +455,11 @@ def run_item(it, mode, check):
         if r.returncode:
             raise RuntimeError((r.stderr or r.stdout).strip()[-200:])
         return
+    if not os.path.lexists(it["path"]):  # zaten silinmiş (DiskMan dışında): hata değil, ağaçtan düşsün
+        return
     real = check(it["path"])
     targets = [os.path.join(real, c) for c in os.listdir(real)] if it["action"] == "contents" else [real]
-    if real == TRASH:
+    if is_trash(real):
         mode = "rm"
     for t in targets:
         try:
@@ -580,8 +662,9 @@ def suggestions(big_files, conf):
             if s >= 1 << 30:
                 out.append(_sug("cache", "Large app cache", "Over 1 GB; the app rebuilds it", p, s, "medium"))
     # 6) Trash
-    if (s := du(TRASH)) >= 50 << 20:
-        out.append(_sug("trash", "Trash is full", "Trashed items still take up space", TRASH, s, "high", contents=True))
+    for t in trashes():
+        if os.path.isdir(t) and (s := du(t)) >= 50 << 20:
+            out.append(_sug("trash", "Trash is full", "Trashed items still take up space on this disk", t, s, "high", contents=True))
     # 7) iPhone backups and Mail attachments (review)
     for p in glob(H("Library/Application Support/MobileSync/Backup/*")):
         out.append(_sug("backup", "iPhone backup", "May be redundant if iCloud Backup is on — review", p, du(p), "low"))
