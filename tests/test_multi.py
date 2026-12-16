@@ -1,8 +1,8 @@
-"""Paralel çoklu disk + birleşik görünüm + erişim self-check.  python3 test_multi.py"""
+"""Paralel çoklu disk + birleşik görünüm + erişim self-check.  python3 tests/test_multi.py"""
 import json, os, shutil, sys, tempfile, threading, time, urllib.request
 d = tempfile.mkdtemp()
 os.environ["HOME"] = d
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import diskman as D
 
 

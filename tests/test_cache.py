@@ -1,8 +1,8 @@
-"""Önbellek + artımlı tarama self-check: artımlı sonuç tam taramayla aynı olmalı.  python3 test_cache.py"""
+"""Önbellek + artımlı tarama self-check: artımlı sonuç tam taramayla aynı olmalı.  python3 tests/test_cache.py"""
 import os, shutil, sys, tempfile
 d = tempfile.mkdtemp()
 os.environ["HOME"] = d  # önbellek geçici ev klasörüne yazılsın
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import diskman as D
 
 def w(p, n):

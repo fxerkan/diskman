@@ -1,12 +1,23 @@
-name: docker
+name: release
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write   # GitHub release
   packages: write
 jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release with a download tarball (install.sh uses releases/latest/download/diskman.tar.gz)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -czf diskman.tar.gz diskman.py cleaner.py assistant.py index.html install.sh diskman.cmd README.md LICENSE
+          gh release create "$GITHUB_REF_NAME" diskman.tar.gz --title "DiskMan ${GITHUB_REF_NAME#v}" --generate-notes --latest
   image:
     runs-on: ubuntu-latest
     steps:

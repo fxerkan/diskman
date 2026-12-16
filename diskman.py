@@ -4,7 +4,8 @@
   diskman --serve [--host H] [port]   headless server (no browser, never exits); --host 0.0.0.0 for LAN/mobile
   diskman --set-password          user + password for remote (non-localhost) access; --clear-password removes it
   diskman --install [--lan]       run as a background service (launchd / systemd / Task Scheduler); --uninstall
-  diskman --auto-clean [--dry]    auto-clean with the rules from Settings (launchd calls this)"""
+  diskman --auto-clean [--dry]    auto-clean with the rules from Settings (launchd calls this)
+  diskman --version | --help"""
 import bisect, hashlib, hmac, ipaddress, json, os, pickle, plistlib, queue, secrets, shutil, socket, stat, subprocess, sys, \
     threading, time, webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +27,7 @@ DATA_VOL = "/System/Volumes/Data"
 CACHE = H(".cache/diskman")
 THUMBS = os.path.join(CACHE, "thumbs")
 ALL = "*"  # birleşik görünüm: tüm diskler tek ağaç
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 REPO = "https://github.com/fxerkan/diskman"
 PORT = 18791  # sabit: tarayıcı tercihleri (görünüm, filtre) kalıcı olsun; 8791 başka araçlarla çakışıyordu
 HOSTFS = norm(os.environ.get("DISKMAN_HOSTFS", "")).rstrip("/")  # konteyner: ana makinenin / dizini burada (ör. /host)
@@ -1877,6 +1878,10 @@ def scheduler():
 
 def main():
     a = sys.argv[1:]
+    if {"-h", "--help"} & set(a):
+        return print(__doc__)
+    if {"-V", "--version"} & set(a):
+        return print("diskman", VERSION)
     if "--set-password" in a:
         return set_password()
     if "--clear-password" in a:

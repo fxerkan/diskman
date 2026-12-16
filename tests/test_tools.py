@@ -1,8 +1,8 @@
-"""Araçlar self-check: ad araması (küçük dosyalar), boş klasörler, kopyalar, büyüme, graf, zamanlama.  python3 test_tools.py"""
+"""Araçlar self-check: ad araması (küçük dosyalar), boş klasörler, kopyalar, büyüme, graf, zamanlama.  python3 tests/test_tools.py"""
 import os, sys, tempfile, time
 d = tempfile.mkdtemp()
 os.environ["HOME"] = d
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import diskman as D
 import cleaner as C
 

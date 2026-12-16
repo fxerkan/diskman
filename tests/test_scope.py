@@ -1,8 +1,8 @@
-"""Seçili klasör self-check: büyük dosya/kopya/grafik yalnız o klasörden, Refresh silineni düşürür.  python3 test_scope.py"""
+"""Seçili klasör self-check: büyük dosya/kopya/grafik yalnız o klasörden, Refresh silineni düşürür.  python3 tests/test_scope.py"""
 import os, shutil, sys, tempfile, time
 d = tempfile.mkdtemp()
 os.environ["HOME"] = d
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import diskman as D
 
 def w(p, data):

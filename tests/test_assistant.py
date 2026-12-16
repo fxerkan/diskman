@@ -1,5 +1,5 @@
 """Asistan self-check: sahte bir `claude` (stream-json) ile gönder → istisnai izin → Always allow (kalıcı) →
-ikinci kez sorulmaz; yok sayma hafızası.  python3 test_assistant.py"""
+ikinci kez sorulmaz; yok sayma hafızası.  python3 tests/test_assistant.py"""
 import json, os, sys, tempfile, time
 d = tempfile.mkdtemp()
 os.environ["HOME"] = d  # ayar dosyası (allowlist, ignore) geçici klasöre
@@ -31,7 +31,7 @@ for line in sys.stdin:
 os.chmod(fake, 0o755)
 os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
 os.environ["ANTHROPIC_API_KEY"] = "test"  # abonelik: alt sürece geçmemeli
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import assistant as A
 
 

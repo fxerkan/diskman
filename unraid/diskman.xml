@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- unRAID template. Install: copy to /boot/config/plugins/dockerMan/templates-user/my-diskman.xml,
+     then Docker > Add Container > Template: diskman.
+     The host's / is bound with bind-propagation=rslave in Extra Parameters: unRAID's path picker only offers
+     "slave", which Docker rejects for / (it contains /var/lib/docker) — see issue #2. -->
+<Container version="2">
+  <Name>diskman</Name>
+  <Repository>ghcr.io/fxerkan/diskman:latest</Repository>
+  <Registry>https://github.com/fxerkan/diskman/pkgs/container/diskman</Registry>
+  <Network>host</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/fxerkan/diskman/issues</Support>
+  <Project>https://github.com/fxerkan/diskman</Project>
+  <Overview>See what fills your disks and clean up safely: treemap, sunburst, duplicates, old files, empty folders, growth over time, Docker usage, cleanup rules and scheduled auto-clean. Every host disk is visible under /host.</Overview>
+  <Category>Tools: Productivity:</Category>
+  <WebUI>http://[IP]:[PORT:8791]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/fxerkan/diskman/main/unraid/diskman.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/fxerkan/diskman/main/docs/icon.svg</Icon>
+  <ExtraParams>--mount type=bind,source=/,target=/host,bind-propagation=rslave</ExtraParams>
+  <Config Name="Docker socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="rw" Description="Docker tab and graph (container to folder)" Type="Path" Display="advanced" Required="false" Mask="false">/var/run/docker.sock</Config>
+  <Config Name="Settings folder (HOME)" Target="HOME" Default="/host/mnt/user/appdata/diskman" Mode="" Description="Settings, password hash and scan cache. /host is the host's /, so this is /mnt/user/appdata/diskman on unRAID." Type="Variable" Display="advanced" Required="true" Mask="false">/host/mnt/user/appdata/diskman</Config>
+  <Config Name="Host root inside the container" Target="DISKMAN_HOSTFS" Default="/host" Mode="" Description="Must match the target of the --mount in Extra Parameters." Type="Variable" Display="advanced-hide" Required="true" Mask="false">/host</Config>
+  <Config Name="Time zone" Target="TZ" Default="Etc/UTC" Mode="" Description="For scheduled auto-clean" Type="Variable" Display="always" Required="false" Mask="false">Etc/UTC</Config>
+</Container>

@@ -1,6 +1,6 @@
-"""Disk çöpü self-check: harici diskin .Trash'i temizlikte görünür, çöpe 'taşı' kalıcı siler.  python3 test_trash.py"""
+"""Disk çöpü self-check: harici diskin .Trash'i temizlikte görünür, çöpe 'taşı' kalıcı siler.  python3 tests/test_trash.py"""
 import os, sys, tempfile
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cleaner as C
 
 vol = tempfile.mkdtemp()

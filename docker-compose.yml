@@ -1,10 +1,10 @@
-# CasaOS uygulaması. Kurulum: imajı yerelde derle (docker build -t diskman:2.1.0 .), bu dosyayı
+# CasaOS uygulaması. Kurulum: imajı yerelde derle (docker build -t diskman:2.1.1 .), bu dosyayı
 # /var/lib/casaos/apps/diskman/ altına koy, "docker compose up -d".
 name: diskman
 services:
   diskman:
     container_name: diskman
-    image: ghcr.io/fxerkan/diskman:2.1.0
+    image: ghcr.io/fxerkan/diskman:2.1.1
     network_mode: host                 # gerçek istemci IP'leri; port 8791
     restart: unless-stopped
     environment:
