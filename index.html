@@ -587,7 +587,7 @@ async function big(){const rv=RV;loading();try{
  $('#min').onchange=e=>{bigMin=+e.target.value||500;big()};upd('big')}catch(e){fail(e)}}
 
 // ---------- suggestions ----------
-const KIND={dev:'Dev artifacts',downloads:'Downloads',duplicate:'Duplicate files',xcode:'Xcode',cache:'Large caches',trash:'Trash',backup:'iPhone backups',mail:'Mail attachments',old:'Old large files',info:'Info (manual steps)'};
+const KIND={dev:'Dev artifacts',downloads:'Downloads',duplicate:'Duplicate files',xcode:'Xcode',cache:'Caches & temp',claude:'Claude Code sessions',trash:'Trash',backup:'iPhone backups',mail:'Mail attachments',old:'Old large files',info:'Info (manual steps)'};
 const CONF_EN={high:'high confidence',medium:'medium confidence',low:'review'};
 async function suggest(){$('#crumb').innerHTML='<span class="mut">Suggestions · items that look safe to delete</span>';loading('Preparing suggestions (duplicates, stale projects…) ~20 s');try{
  const rv=RV,all=await get('/api/suggest');if(stale(rv))return;const rows=all.filter(x=>x.action!=='info'),info=all.filter(x=>x.action==='info');scope('sug',rows);

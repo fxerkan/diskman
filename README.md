@@ -16,7 +16,7 @@
 - **Analyze**: overview dashboard, treemap, sunburst, charts, file explorer, relationship graph (folders, file types, Docker containers, apps)
 - **Many disks**: scans several disks in parallel, one by one or merged; incremental rescans from a cache
 - **Find**: instant name search over every file, large files, duplicates (full content hash), old files, empty folders, growth over time
-- **Clean up**: suggestions, cleanup rules, browser caches (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox), Docker prune, per-disk trash with restore
+- **Clean up**: suggestions (incl. Claude Code session transcripts, forgotten `~/.cache` temp folders, Gradle/Android `build`), cleanup rules, browser caches (Chrome, Edge, Brave, Chromium, Vivaldi, Firefox), Docker prune (Docker Desktop, Kiri, Colima, OrbStack, Rancher), per-disk trash with restore
 - **Automate**: scheduled auto-clean (daily, weekly, monthly, yearly), age-based trash auto-clean
 - **AI assistant** (optional, Claude): explains usage and runs cleanups, with a persistent allowlist and ignore memory
 - **Remote**: LAN mode with a login, works on phones

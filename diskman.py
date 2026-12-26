@@ -27,7 +27,7 @@ DATA_VOL = "/System/Volumes/Data"
 CACHE = H(".cache/diskman")
 THUMBS = os.path.join(CACHE, "thumbs")
 ALL = "*"  # birleşik görünüm: tüm diskler tek ağaç
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 REPO = "https://github.com/fxerkan/diskman"
 PORT = 18791  # sabit: tarayıcı tercihleri (görünüm, filtre) kalıcı olsun; 8791 başka araçlarla çakışıyordu
 HOSTFS = norm(os.environ.get("DISKMAN_HOSTFS", "")).rstrip("/")  # konteyner: ana makinenin / dizini burada (ör. /host)
@@ -1303,7 +1303,16 @@ def _dbytes(s):
     return 0
 
 
+DOCKER_SOCKS = [".kiri/run/docker.sock", ".colima/default/docker.sock", ".orbstack/run/docker.sock",
+                ".rd/docker.sock", ".docker/run/docker.sock"]
+
+
 def docker_bin():
+    # launchd/browser starts don't inherit DOCKER_CONTEXT from the shell: find a non-default runtime's socket
+    if not (os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT") or os.path.exists("/var/run/docker.sock")):
+        sock = next((H(s) for s in DOCKER_SOCKS if os.path.exists(H(s))), None)
+        if sock:
+            os.environ["DOCKER_HOST"] = "unix://" + sock
     return shutil.which("docker") or next((p for p in ("/usr/local/bin/docker", "/opt/homebrew/bin/docker")
                                            if os.path.exists(p)), None)
 

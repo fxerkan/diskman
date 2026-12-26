@@ -1,5 +1,5 @@
 """Cleanup rules (ported from mac-cleanup.sh + extended), suggestion engine, auto-clean, scheduling."""
-import hashlib, json, os, plistlib, shutil, subprocess, sys, threading, time
+import hashlib, json, os, plistlib, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from glob import glob
 
@@ -50,7 +50,7 @@ DEFAULT_CONF = {
         "dev_min_age_days": 30,       # project artifacts: only if the project is untouched this many days
         "dev_names": ["node_modules", ".venv", "venv", ".next", ".nuxt", ".turbo", ".parcel-cache",
                       "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "target", ".gradle",
-                      "DerivedData"],
+                      "DerivedData", "build"],
         "custom_globs": [],           # globs relative to home, e.g. "Library/Caches/com.foo.*"
         "chrome_profiles": "all",     # "all" or ["Default", "Profile 2"]
         "schedule": "off",            # off | daily | weekly | monthly | yearly
@@ -93,7 +93,10 @@ PKG = [".npm/_cacache", ".cache/pip", ".cache/yarn", ".cache/node", ".cache/go",
        "Library/Caches/Homebrew/downloads"]
 WALK_SKIP = {H("Library"), TRASH, H("Dropbox"), H(".cache"), H(".npm"), H("go"), H(".cargo"), H(".m2"),
              H(".gradle"), H(".Trash"), H(".ollama"), H(".docker")}
-DEV_NEED = {"target": "Cargo.toml"}  # these names only count when this file sits next to them
+DEV_NEED = {"target": ("Cargo.toml",), "build": ("build.gradle", "build.gradle.kts")}  # only when one of these sits next to them
+# Library/Caches folders that hold real data (offline copies of a cloud mount, pending uploads): never suggested
+CACHE_KEEP = {"DrivePinner", "com.google.drivefs", "com.apple.bird", "CloudKit"}
+TMP_NAME = re.compile(r"(^|[-_.])(tmp|temp|scratch)\d*([-_.]|$)", re.I)
 # not user content: tool installs, build/dependency folders
 NOT_USER = {"build", "DerivedData", "site-packages", "node_modules", "Pods", "venv", ".venv", "vendor", "dist",
             "target", "SourcePackages", "__pycache__"}
@@ -231,18 +234,39 @@ def project_age_days(project, skip):
     return (time.time() - newest) / 86400 if newest else 0
 
 
+def newest_mtime(p, deep=True):
+    """Newest mtime under p (deep: whole tree, else p + its direct entries)."""
+    newest = 0
+    for root, dirs, files in os.walk(p):
+        for n in dirs + files:
+            try:
+                newest = max(newest, os.lstat(os.path.join(root, n)).st_mtime)
+            except OSError:
+                pass
+        if not deep:
+            break
+    return newest or (os.lstat(p).st_mtime if os.path.lexists(p) else 0)
+
+
 def dev_artifacts(names, min_age):
-    names, out = set(names), []
+    names, out, dev = set(names), [], os.stat(HOME).st_dev
     for root, dirs, _ in os.walk(HOME):
         if root in WALK_SKIP or root.count(os.sep) - HOME.count(os.sep) > 8:
             dirs[:] = []
             continue
         for d in list(dirs):
             p = os.path.join(root, d)
+            try:  # stay on the home disk: cloud/FUSE mounts (~/GoogleDrive…) are slow or hang
+                if os.lstat(p).st_dev != dev:
+                    dirs.remove(d)
+                    continue
+            except OSError:
+                dirs.remove(d)
+                continue
             if root == HOME and d.startswith("."):  # ~/.vscode, ~/.nvm, ~/.local… tool installs, leave alone
                 dirs.remove(d)
                 continue
-            if d in names and (d not in DEV_NEED or os.path.exists(os.path.join(root, DEV_NEED[d]))):
+            if d in names and (d not in DEV_NEED or any(os.path.exists(os.path.join(root, f)) for f in DEV_NEED[d])):
                 age = project_age_days(root, d)
                 if age >= min_age and "/lib/node_modules" not in p:
                     out.append(_it("dev_artifacts", p, f"Project untouched for {int(age)} days", age=int(age)))
@@ -595,7 +619,8 @@ def suggestions(big_files, conf):
     days = lambda t: (now - t) / 86400
 
     # 1) dev artifacts in untouched projects
-    for it in dev_artifacts(conf["auto"]["dev_names"], 14):
+    # suggestions are reviewed by hand: also use names added to the defaults after the user's config was saved
+    for it in dev_artifacts({*conf["auto"]["dev_names"], *DEFAULT_CONF["auto"]["dev_names"]}, 14):
         it["size"] = du(it["path"])
         if it["size"] >= 20 << 20:
             out.append(_sug("dev", "Dev artifact", it["note"], it["path"], it["size"],
@@ -655,15 +680,44 @@ def suggestions(big_files, conf):
                             p, s, "high" if age >= 30 else "medium" if age >= 7 else "low", age=age))
         else:  # ModuleCache.noindex, CompilationCache.noindex…: shared caches
             out.append(_sug("xcode", "Xcode shared build cache", "Shared module/compilation cache; Xcode rebuilds it", p, s, "medium"))
-    # 5) large app caches (not in the curated list)
+    # 5) app caches (not in the curated list); sync/mount caches hold real data and are left alone
     for p in glob(H("Library/Caches/*")):
-        if os.path.basename(p) not in APP_CACHES and os.path.isdir(p):
+        if os.path.basename(p) not in {*APP_CACHES, *CACHE_KEEP} and os.path.isdir(p):
             s = du(p)
-            if s >= 1 << 30:
-                out.append(_sug("cache", "Large app cache", "Over 1 GB; the app rebuilds it", p, s, "medium"))
-    # 6) Trash
+            if s >= 200 << 20:
+                out.append(_sug("cache", "App cache", "The app rebuilds it", p, s, "medium" if s >= 1 << 30 else "low"))
+    # 5b) ~/.cache: forgotten temp folders (tmp/temp/scratch in the name, untouched a week) and big idle caches
+    for p in glob(H(".cache/*")):
+        if not os.path.isdir(p) or os.path.islink(p):
+            continue
+        tmp = bool(TMP_NAME.search(os.path.basename(p)))
+        age = days(newest_mtime(p, deep=tmp))
+        if tmp and age >= 7 and (s := du(p)) >= 50 << 20:
+            out.append(_sug("cache", "Leftover temp folder", f"Temp folder, nothing changed for {int(age)} days", p, s, "high", age=int(age)))
+        elif not tmp and age >= 30 and (s := du(p)) >= 1 << 30:
+            out.append(_sug("cache", "Idle tool cache", f"~/.cache folder unused for {int(age)} days; the tool rebuilds it", p, s, "low", age=int(age)))
+    # 5c) Claude Code session transcripts: headless batch jobs (claude -p) leave thousands of sessions behind
+    for p in glob(H(".claude/projects/*")):
+        if not os.path.isdir(p) or (s := du(p)) < 500 << 20:
+            continue
+        sessions = sum(1 for e in os.scandir(p) if e.name.endswith(".jsonl"))
+        age = days(newest_mtime(p, deep=False))
+        if age >= 14:
+            batch = sessions >= 500
+            out.append(_sug("claude", "Claude Code transcripts",
+                            f"{sessions} sessions{' (headless batch job)' if batch else ''}, none newer than {int(age)} days; "
+                            "deleting only drops their /resume history", p, s, "high" if batch else "medium", age=int(age)))
+    # 6) Trash (macOS hides ~/.Trash from processes without Full Disk Access: du would say 0, so say so)
     for t in trashes():
-        if os.path.isdir(t) and (s := du(t)) >= 50 << 20:
+        try:
+            os.listdir(t)
+        except PermissionError:
+            out.append(_sug("trash", "Trash not readable", "No Full Disk Access: empty it in Finder, or grant access in "
+                            "System Settings › Privacy & Security", t, 0, "low", action="info"))
+            continue
+        except OSError:
+            continue
+        if (s := du(t)) >= 50 << 20:
             out.append(_sug("trash", "Trash is full", "Trashed items still take up space on this disk", t, s, "high", contents=True))
     # 7) iPhone backups and Mail attachments (review)
     for p in glob(H("Library/Application Support/MobileSync/Backup/*")):
